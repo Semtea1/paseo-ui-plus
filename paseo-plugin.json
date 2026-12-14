@@ -1,0 +1,7 @@
+{
+  "id": "agent-ui-plus",
+  "name": "Paseo UI Plus",
+  "requirements": {
+    "paseo": ">=0.19.1"
+  }
+}

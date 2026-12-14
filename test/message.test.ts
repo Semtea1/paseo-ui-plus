@@ -1,0 +1,245 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  formatTerminalInput,
+  hasShellBlock,
+  isShellLanguage,
+  shellFor,
+  shouldClaimAssistantMessage,
+  splitCodeBlocks,
+} from "../shared/message.ts";
+
+describe("splitCodeBlocks 与引用块/缩进代码块解析", () => {
+  it("应正确解析引用块中的 PowerShell 代码块，不残留 > 前缀或尾行 >", () => {
+    const md = [
+      "> **使用提示**：如果你已经在主 Paseo 实例安装过 `paseo-nested-projects`，执行一次热重载即可启用新增的移除项目与工作区归档功能：",
+      ">",
+      "> ```powershell",
+      "> paseo plugin reload paseo-nested-projects",
+      "> ```",
+    ].join("\n");
+
+    assert.equal(hasShellBlock(md), true);
+    assert.equal(shouldClaimAssistantMessage(md), true);
+
+    const parts = splitCodeBlocks(md);
+    assert.equal(parts.length, 2);
+    assert.equal(parts[0].kind, "prose");
+    if (parts[0].kind === "prose") {
+      // 上方引用块末尾不应残留孤立的空 `>` 行
+      assert.equal(
+        parts[0].text,
+        "> **使用提示**：如果你已经在主 Paseo 实例安装过 `paseo-nested-projects`，执行一次热重载即可启用新增的移除项目与工作区归档功能：",
+      );
+    }
+    assert.equal(parts[1].kind, "code");
+    if (parts[1].kind === "code") {
+      assert.equal(parts[1].block.language, "powershell");
+      assert.equal(parts[1].block.code, "paseo plugin reload paseo-nested-projects");
+      assert.equal(parts[1].block.quoteDepth, 1);
+      assert.equal(parts[1].block.closed, true);
+    }
+  });
+
+  it("应正确处理嵌套引用块、块内空行与后续引用段落", () => {
+    const md = [
+      "> > 第一步：",
+      "> >",
+      "> > ```bash",
+      "> > echo \"hello\" > out.txt",
+      "> >",
+      "> > cat out.txt",
+      "> > ```",
+      "> >",
+      "> > 完成后查看输出。",
+    ].join("\n");
+
+    const parts = splitCodeBlocks(md);
+    assert.equal(parts.length, 3);
+    assert.deepEqual(parts[0], { kind: "prose", text: "> > 第一步：" });
+    assert.deepEqual(parts[1], {
+      kind: "code",
+      block: {
+        language: "bash",
+        code: 'echo "hello" > out.txt\n\ncat out.txt',
+        quoteDepth: 2,
+        closed: true,
+      },
+    });
+    assert.deepEqual(parts[2], { kind: "prose", text: "> > 完成后查看输出。" });
+  });
+
+  it("应正确处理列表项缩进代码块并保留代码内部缩进", () => {
+    const md = [
+      "1. 执行脚本：",
+      "",
+      "   ```bash",
+      "   if [ -f a ]; then",
+      "     echo ok",
+      "   fi",
+      "   ```",
+      "",
+      "2. 完成。",
+    ].join("\r\n");
+
+    const parts = splitCodeBlocks(md);
+    assert.equal(parts.length, 3);
+    assert.equal(parts[1].kind, "code");
+    if (parts[1].kind === "code") {
+      assert.equal(parts[1].block.code, "if [ -f a ]; then\n  echo ok\nfi");
+      assert.equal(parts[1].block.quoteDepth, 0);
+    }
+  });
+
+  it("引用块提前结束时应按 CommonMark 规则闭合内部围栏", () => {
+    const md = [
+      "> ```powershell",
+      "> paseo plugin ls",
+      "",
+      "正文继续。",
+    ].join("\n");
+
+    const parts = splitCodeBlocks(md);
+    assert.equal(parts.length, 2);
+    assert.equal(parts[0].kind, "code");
+    if (parts[0].kind === "code") {
+      assert.equal(parts[0].block.code, "paseo plugin ls");
+      assert.equal(parts[0].block.quoteDepth, 1);
+    }
+    assert.deepEqual(parts[1], { kind: "prose", text: "\n正文继续。" });
+  });
+});
+
+describe("Mermaid、非 Shell 代码块、嵌套围栏与流式边界", () => {
+  it("仅含 Mermaid 代码块或无语言代码块时不应接管消息", () => {
+    const mermaidOnly = [
+      "## 1. 主流程",
+      "",
+      "```mermaid",
+      "flowchart TD",
+      "  A --> B",
+      "```",
+      "",
+      "```",
+      "src/",
+      "  client/",
+      "```",
+    ].join("\n");
+
+    assert.equal(hasShellBlock(mermaidOnly), false);
+    assert.equal(shouldClaimAssistantMessage(mermaidOnly), false);
+  });
+
+  it("消息同时含 Mermaid 与 Shell 代码块时，Mermaid 与 TS 原样留在 prose 给宿主 Markdown 渲染", () => {
+    const mixed = [
+      "## 1. 主流程",
+      "",
+      "```mermaid",
+      "flowchart TD",
+      "  A --> B",
+      "```",
+      "",
+      "## 2. 热重载",
+      "",
+      "```powershell",
+      "paseo plugin reload agent-ui-plus",
+      "```",
+      "",
+      "```ts",
+      "export const ok = true;",
+      "```",
+    ].join("\n");
+
+    assert.equal(hasShellBlock(mixed), true);
+    assert.equal(shouldClaimAssistantMessage(mixed), true);
+
+    const parts = splitCodeBlocks(mixed);
+    assert.equal(parts.length, 3);
+    assert.equal(parts[0].kind, "prose");
+    if (parts[0].kind === "prose") {
+      assert.match(parts[0].text, /```mermaid\nflowchart TD\n  A --> B\n```/);
+    }
+    assert.equal(parts[1].kind, "code");
+    if (parts[1].kind === "code") {
+      assert.equal(parts[1].block.language, "powershell");
+      assert.equal(parts[1].block.code, "paseo plugin reload agent-ui-plus");
+    }
+    assert.equal(parts[2].kind, "prose");
+    if (parts[2].kind === "prose") {
+      assert.match(parts[2].text, /```ts\nexport const ok = true;\n```/);
+    }
+  });
+
+  it("4 反引号外层 markdown 示例内嵌 ```bash 不应误拆为可执行代码块", () => {
+    const nested = [
+      "````markdown",
+      "```bash",
+      "echo hello",
+      "```",
+      "````",
+    ].join("\n");
+
+    assert.equal(hasShellBlock(nested), false);
+    const parts = splitCodeBlocks(nested);
+    assert.equal(parts.length, 1);
+    assert.equal(parts[0].kind, "prose");
+    if (parts[0].kind === "prose") {
+      assert.equal(parts[0].text, nested);
+    }
+  });
+
+  it("行内三反引号与流式未闭合 Shell 块不应误拆或触发接管", () => {
+    const inlineTicks = "请在消息中使用 ```bash 标记命令块。";
+    assert.equal(hasShellBlock(inlineTicks), false);
+
+    const streaming = "准备执行：\n```powershell\npaseo plugin ls";
+    assert.equal(hasShellBlock(streaming), false);
+    const parts = splitCodeBlocks(streaming);
+    assert.equal(parts.length, 1);
+    assert.equal(parts[0].kind, "prose");
+  });
+
+  it("包含 ui / app 交互式围栏时不抢占消息渲染权", () => {
+    const genUi = [
+      "```ui",
+      '{"type":"card"}',
+      "```",
+      "",
+      "```bash",
+      "echo done",
+      "```",
+    ].join("\n");
+
+    assert.equal(hasShellBlock(genUi), true);
+    assert.equal(shouldClaimAssistantMessage(genUi), false);
+  });
+});
+
+describe("shellFor 与 formatTerminalInput", () => {
+  it("应优先尊重显式围栏语言而不是被命令内容误判", () => {
+    assert.equal(shellFor("git status", "powershell"), "powershell");
+    assert.equal(shellFor("ls -la", "pwsh"), "powershell");
+    assert.equal(shellFor("paseo plugin ls", "bash"), "bash");
+    assert.equal(shellFor("paseo plugin ls", "sh"), "bash");
+    assert.equal(shellFor("dir /b", "cmd"), "cmd");
+    assert.equal(shellFor("Get-ChildItem", "shell"), "powershell");
+    assert.equal(shellFor("curl -fsSL https://example.com | grep ok", "shell"), "bash");
+    assert.equal(isShellLanguage(""), false);
+    assert.equal(isShellLanguage("mermaid"), false);
+    assert.equal(isShellLanguage("powershell"), true);
+  });
+
+  it("应将多行命令的 LF/CRLF 统一替换为 CR（\\r），避免 PSReadLine 触发 InsertLineAbove", () => {
+    assert.equal(
+      formatTerminalInput("paseo plugin reload paseo-nested-projects"),
+      "paseo plugin reload paseo-nested-projects\r",
+    );
+    assert.equal(
+      formatTerminalInput("\n  \npaseo plugin remove agent-ui-plus\r\npaseo plugin install .\n\n"),
+      "paseo plugin remove agent-ui-plus\rpaseo plugin install .\r",
+    );
+    assert.equal(formatTerminalInput("   \n\r\n  "), "");
+    // 确保输出结果中绝不含裸 LF (\n)
+    assert.equal(formatTerminalInput("a\nb\nc").includes("\n"), false);
+  });
+});
