@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   formatTerminalInput,
+  hasLatexMath,
   hasShellBlock,
   isShellLanguage,
   shellFor,
@@ -212,6 +213,48 @@ describe("Mermaid、非 Shell 代码块、嵌套围栏与流式边界", () => {
 
     assert.equal(hasShellBlock(genUi), true);
     assert.equal(shouldClaimAssistantMessage(genUi), false);
+  });
+});
+
+describe("hasLatexMath 与公式消息的接管", () => {
+  it("应识别展示型与行内公式", () => {
+    assert.equal(hasLatexMath("$$\\frac{a+b}{c-d}$$"), true);
+    assert.equal(hasLatexMath("行内：$E = mc^2$，$a^2 + b^2 = c^2$"), true);
+    assert.equal(hasLatexMath("设 $f:\\mathbb{R}^n \\to \\mathbb{R}$，则梯度存在"), true);
+    assert.equal(hasLatexMath("$x$"), true);
+    assert.equal(hasLatexMath("$$\n\\frac{a}{b}\n$$"), true);
+    assert.equal(hasLatexMath("只有中文和标点，没有公式"), false);
+    assert.equal(hasLatexMath("价格 $5 和 $10 都是美元"), false);
+    assert.equal(hasLatexMath("价格 $5、$10、$15"), false);
+    assert.equal(hasLatexMath("未闭合的 $$\\frac{1}{2"), false);
+  });
+
+  it("宿主不认的定界符不应让本插件白白认领", () => {
+    // 实测：宿主 WASM 解析器只认 $ / $$，\\(...\\) 与 \\[...\\] 会原样保留
+    assert.equal(hasLatexMath("行内官方定界符 \\(x_i\\)"), false);
+    assert.equal(hasLatexMath("\\[ \\sum_{k=1}^{n} k^2 \\]"), false);
+  });
+
+  it("代码块与行内代码中的 $ 不应误判为公式", () => {
+    const script = ["```bash", "echo $PATH $HOME", "curl -s $URL", "```"].join("\n");
+    assert.equal(hasLatexMath(script), false);
+
+    const inline = "用 `$BASH_VAR` 或 `$1` 取值";
+    assert.equal(hasLatexMath(inline), false);
+
+    const mixed = ["```powershell", "Get-ChildItem $env:USERPROFILE", "```", "", "公式：$x_i + y^2$"].join("\n");
+    assert.equal(hasLatexMath(mixed), true);
+  });
+
+  it("含公式的助手消息由本插件接管（含无 Shell 块的情形）", () => {
+    const mathOnly = ["求根公式：", "", "$$x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}$$"].join("\n");
+    assert.equal(shouldClaimAssistantMessage(mathOnly), true);
+
+    const plain = "这条回复里没有任何代码块或公式。";
+    assert.equal(shouldClaimAssistantMessage(plain), false);
+
+    const genUiWithMath = ["```ui", '{"type":"card"}', "```", "", "公式 $a^2$"].join("\n");
+    assert.equal(shouldClaimAssistantMessage(genUiWithMath), false);
   });
 });
 

@@ -267,11 +267,115 @@ export function hasShellBlock(text: string): boolean {
   return parseMessage(text).parts.some((part) => part.kind === "code");
 }
 
-/** 判断是否应由本插件接管该助手消息的渲染（含可执行 Shell 块且不含专用交互 UI 块）。 */
+/**
+ * 判断是否应由本插件接管该助手消息的渲染（含可执行 Shell 块或 LaTeX 公式，且不含专用交互 UI 块）。
+ *
+ * 公式必须由本插件接管：beautiful-chat 的自研 Markdown 解析器没有数学节点，会把 `$...$` 原样吐出；
+ * 而本插件正文用的是宿主 `Markdown` 组件，走 KaTeX，能正常排版。宿主按 `serverId/pluginId`
+ * 字母序挑选首个认领消息的插件，`agent-ui-plus` 排在 `beautiful-chat` 之前，因此能抢先认领。
+ */
 export function shouldClaimAssistantMessage(text: string): boolean {
   const parsed = parseMessage(text);
   if (parsed.hasReservedUiBlock) return false;
-  return parsed.parts.some((part) => part.kind === "code");
+  if (parsed.parts.some((part) => part.kind === "code")) return true;
+  return hasLatexMath(text);
+}
+
+/**
+ * 用于确认行内 `$...$` 里确实是公式而不是货币价格的信号：
+ * 含 LaTeX 命令或 `^ _ { } = + * / < > -`，或整个内容就是 1~3 个字符的字母标识符（如 `$x$`）。
+ * 这样“价格 $5、$10、$15”不会被误认领。
+ */
+const MATH_SIGNAL = /\\[a-zA-Z]+|[\^_{}=+*/<>-]/;
+const SHORT_IDENTIFIER = /^[A-Za-z][A-Za-z0-9]{0,2}$/;
+
+/** 展示型公式。宿主解析器（WASM）实测只认 `$$...$$`，不认 `\\[...\\]`。 */
+const DISPLAY_MATH = /\$\$[\s\S]+?\$\$/;
+
+/**
+ * 去掉围栏代码块与行内代码，只保留正文，供公式探测使用。
+ * 代码块里的 `$PATH`、`$1`、`$(cmd)` 必须在探测前剔除，否则会误认领大量普通回复。
+ */
+function stripCodeForMath(text: string): string {
+  const lines = text.split(/\r?\n/);
+  const kept: string[] = [];
+  let openFence: { fenceChar: "`" | "~"; fenceLen: number; quoteDepth: number } | null = null;
+
+  for (const line of lines) {
+    const { depth, rest } = stripBlockquotePrefix(line);
+
+    if (openFence) {
+      // 引用块结束会先闭合内部围栏，同一行需要按正文继续判定
+      const stillInside = openFence.quoteDepth === 0 || depth >= openFence.quoteDepth;
+      if (stillInside) {
+        if (isClosingFence(rest, openFence.fenceChar, openFence.fenceLen)) {
+          openFence = null;
+        }
+        continue;
+      }
+      openFence = null;
+    }
+
+    const opening = parseOpeningFence(rest);
+    if (opening) {
+      openFence = {
+        fenceChar: opening.fenceChar,
+        fenceLen: opening.fenceLen,
+        quoteDepth: depth,
+      };
+      continue;
+    }
+
+    kept.push(rest);
+  }
+
+  // 行内代码（`x` 或 ``x``）里的 `$` 同样不算公式
+  return kept.join("\n").replace(/(`+)[\s\S]*?\1/g, " ");
+}
+
+/**
+ * 扫描行内 `$...$`：开定界符后不能是空白，闭定界符前不能是空白、且中间不跨行，
+ * 并要求内容里出现 LaTeX 特征（`\\pi`、`^`、`_`、`{`、`}`、`=`），以此排除“$5 和 $10”。
+ */
+function hasInlineDollarMath(text: string): boolean {
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] !== "$") continue;
+    if (text[i - 1] === "\\" || text[i - 1] === "$") continue;
+    // `$$` 交给展示型公式分支处理
+    if (text[i + 1] === "$") {
+      i += 1;
+      continue;
+    }
+    const first = text[i + 1];
+    if (first === undefined || /\s/.test(first)) continue;
+
+    for (let j = i + 2; j < text.length && j - i <= 300; j += 1) {
+      const ch = text[j];
+      if (ch === "\n") break;
+      if (ch !== "$") continue;
+      if (text[j - 1] === "\\" || text[j - 1] === "$") continue;
+      if (/\s/.test(text[j - 1])) break;
+      const body = text.slice(i + 1, j);
+      if (MATH_SIGNAL.test(body) || SHORT_IDENTIFIER.test(body)) return true;
+      break;
+    }
+  }
+  return false;
+}
+
+/**
+ * 判断正文中是否含宿主能排版的 LaTeX 公式。
+ *
+ * 宿主 WASM 解析器的实测契约（`parseMarkdown(text, underline, latexMath, ...)`）：
+ * - 行内：仅 `$...$`，边缘空格宽松（`$ x $` 也认），无法公式化时按正文回退；
+ * - 展示：仅 `$$...$$`（单行、跨行、夹在段落中间均可）；
+ * - **不认** `\\(...\\)` 与 `\\[...\\]`，也不认行内代码与围栏代码块里的 `$`。
+ * 因此探测只覆盖 `$`/`$$` 两种，避免认领了却依旧显示原文（伤害 beautiful-chat 的排版）。
+ */
+export function hasLatexMath(text: string): boolean {
+  const stripped = stripCodeForMath(text);
+  if (DISPLAY_MATH.test(stripped)) return true;
+  return hasInlineDollarMath(stripped);
 }
 
 const POWERSHELL_HINTS = /(^|\s)(Get-\w+|Set-\w+|New-\w+|Remove-\w+|Write-Host|Write-Output|\$env:|Invoke-\w+)/;

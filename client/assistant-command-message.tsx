@@ -245,7 +245,7 @@ interface AssistantCommandMessageProps {
   cwd: string | null;
 }
 
-/** 含可执行 Shell 块的助手消息渲染器：普通文本与非 Shell 块（含 Mermaid）交由宿主 Markdown，Shell 块渲染为运行卡片。 */
+/** 助手消息渲染器：普通文本与非 Shell 块（含 Mermaid、LaTeX 公式）交由宿主 Markdown，Shell 块渲染为运行卡片。 */
 export function AssistantCommandMessage({ text, theme, workspaceId, cwd }: AssistantCommandMessageProps) {
   const parts = splitCodeBlocks(text);
   return (

@@ -100,8 +100,10 @@ export default function contribute(client: PluginClientContext) {
   refreshImageMessageIds();
   const imageIdsTimer = setInterval(refreshImageMessageIds, 10_000);
 
-  // 模块 3：仅接管包含已闭合可执行 Shell 代码块（且不含专用 UI 块）的助手消息，
-  // 其它回复保留宿主与其它插件（如 beautiful-chat / better-paseo）的原生渲染。
+  // 模块 3：接管两类助手消息，其余回复保留宿主与其它插件（如 beautiful-chat / better-paseo）的原生渲染：
+  // 1) 包含已闭合可执行 Shell 代码块的消息 -> 正文 + 可运行代码卡片；
+  // 2) 含 LaTeX 公式的消息 -> 正文交给宿主 `Markdown`（带 KaTeX），避免被不认识公式的解析器原样吐出。
+  // 两者都不含 `ui` / `app` 专用交互围栏（`shouldClaimAssistantMessage` 内部判定）。
   client.addTimelineTransformer({
     id: "uip-assistant-command-message",
     query: { itemType: "assistant_message" },
