@@ -348,6 +348,8 @@ function hasInlineDollarMath(text: string): boolean {
     }
     const first = text[i + 1];
     if (first === undefined || /\s/.test(first)) continue;
+    // 模板字符串插值 `${name}` 不是公式；`${\rm d}x$` 这类以反斜杠开头的 LaTeX 仍然认。
+    if (first === "{" && text[i + 2] !== "\\") continue;
 
     for (let j = i + 2; j < text.length && j - i <= 300; j += 1) {
       const ch = text[j];

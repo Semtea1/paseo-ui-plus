@@ -235,6 +235,16 @@ describe("hasLatexMath 与公式消息的接管", () => {
     assert.equal(hasLatexMath("\\[ \\sum_{k=1}^{n} k^2 \\]"), false);
   });
 
+  it("散文里的模板字符串与货币不应触发认领", () => {
+    assert.equal(hasLatexMath("这里用 ${name} 插值，注意 ${a}/${b} 的写法"), false);
+    assert.equal(hasLatexMath("取 ${process.env.HOME} 的值"), false);
+    assert.equal(hasLatexMath("把 $HOME/bin 加到环境变量 $PATH 前面就好"), false);
+    assert.equal(hasLatexMath("这个脚本收 $1 作为参数，$2 是输出路径"), false);
+    // 以反斜杠开头的 LaTeX 仍算公式
+    assert.equal(hasLatexMath("微元 ${\\rm d}x$"), true);
+    assert.equal(hasLatexMath("除法 $a/b$"), true);
+  });
+
   it("代码块与行内代码中的 $ 不应误判为公式", () => {
     const script = ["```bash", "echo $PATH $HOME", "curl -s $URL", "```"].join("\n");
     assert.equal(hasLatexMath(script), false);
