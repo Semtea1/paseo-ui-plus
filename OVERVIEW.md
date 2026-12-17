@@ -2,7 +2,7 @@
 
 Three UI enhancements for Paseo, in one plugin:
 
-1. **Agent Status panel in the Explorer (right) sidebar.** Two sections. Context: every live agent's model, status, a context-window meter (green/yellow/red) and token counts, refreshed every 20 s. MCP: servers live agents have actually used (derived from their timelines' `mcp__<server>__<tool>` calls) with per-agent call counts, last use and failures. A Probe section spawns a known stdio server (MCP Switchboard entries, Plannotator Inbox) for a one-shot `tools/list` health check.
+1. **Agent Status panel in the Explorer (right) sidebar.** Two sections. Context: every live agent's model, status, a segmented context-window bar (cached / system / tools / free) and token counts, refreshed every 20 s. MCP: servers live agents have actually used (derived from their timelines' `mcp__<server>__<tool>` calls) with per-agent call counts, last use and failures. A Probe section spawns a known stdio server (MCP Switchboard entries, Plannotator Inbox) for a one-shot `tools/list` health check.
 
 2. **Images in user messages.** The host drops `images` both from timeline rows and from the items it feeds transformers, so pasted screenshots vanish from chat history and no transformer can see them. This plugin claims every user message and looks its images up from the daemon's persisted timeline by messageId (server RPC), then renders thumbnails (allowlisted image types, 10 MB cap) with tap-to-preview. Text-only messages render as plain text.
 
