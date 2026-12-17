@@ -105,8 +105,8 @@ const responses: Record<string, (input: Record<string, unknown>) => unknown> = {
   }),
   "uip.agent.images": () => ({
     images: [
-      { id: "img-1", fileName: "image.png", mimeType: "image/png", size: 96431, path: "C:\\Users\\20312\\.paseo\\uploads\\upload_9be83901\\image.png" },
-      { id: "img-2", fileName: "screenshot.png", mimeType: "image/png", size: 305135, path: "C:\\Users\\20312\\.paseo\\uploads\\upload_1796525353027\\screenshot.png" },
+      { id: "img-1", fileName: "image.png", mimeType: "image/png", size: 96431, path: "C:\\Users\\you\\.paseo\\uploads\\upload_9be83901\\image.png" },
+      { id: "img-2", fileName: "screenshot.png", mimeType: "image/png", size: 305135, path: "C:\\Users\\you\\.paseo\\uploads\\upload_1796525353027\\screenshot.png" },
     ],
     error: null,
   }),
@@ -130,7 +130,7 @@ export function useAgent() {
   return {
     id: "c194f5fe",
     workspaceId: "wks_2937d11d131e8890",
-    cwd: "E:\\temp\\00_skills",
+    cwd: "E:\\work\\demo",
     title: "Showcase agent",
   };
 }

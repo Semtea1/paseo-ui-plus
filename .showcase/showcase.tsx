@@ -89,7 +89,7 @@ function Root() {
           text={sampleAssistantMessage}
           theme={theme}
           workspaceId="wks_2937d11d131e8890"
-          cwd="E:\\temp\\00_skills"
+          cwd="E:\\work\\demo"
         />
       </Section>
     </View>
